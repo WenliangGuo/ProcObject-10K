@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Videos: the clips built by preprocess/prepare_videos.py and any source videos
+data/clips/
+*.mp4
+*.mkv
+*.webm
+*.avi
+
+# Generated training data, pseudo labels, checkpoints
+training/stage1_sft/data/
+training/stage1_sft/evidence_pred_output/
+training/stage2_object_centric/supervision_out/
+training/stage2_object_centric/runs/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Predictions and scores
+benchmark/pred_results/
+benchmark/eval_results/
+
+# Logs and local files
+*.log
+wandb/
+.DS_Store
+.vscode/
+.idea/
+.env

@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use ProcObject-10K, please cite the paper below."
+title: "ProcObject-10K: Benchmarking Object-Centric Procedural Understanding in Instructional Videos"
+authors:
+  - family-names: Guo
+    given-names: Wenliang
+  - family-names: Kong
+    given-names: Yu
+repository-code: "https://github.com/WenliangGuo/ProcObject-10K"
+url: "https://arxiv.org/abs/2512.03479"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "ProcObject-10K: Benchmarking Object-Centric Procedural Understanding in Instructional Videos"
+  authors:
+    - family-names: Guo
+      given-names: Wenliang
+    - family-names: Kong
+      given-names: Yu
+  collection-title: "Advances in Neural Information Processing Systems (NeurIPS), Evaluations and Datasets Track"
+  year: 2026
+  url: "https://arxiv.org/abs/2512.03479"

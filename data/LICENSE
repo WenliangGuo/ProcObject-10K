@@ -1,0 +1,17 @@
+ProcObject-10K annotations (data/training.json, data/testing.json) and the
+object phrases derived from them (training/stage2_object_centric/object_phrases.json)
+Copyright (c) 2026 Wenliang Guo and Yu Kong
+
+The annotations in this directory are licensed under the Creative Commons
+Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0).
+
+  Summary:    https://creativecommons.org/licenses/by-nc/4.0/
+  Legal code: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+You may share and adapt the annotations for non-commercial purposes, provided
+you give appropriate credit (cite the paper, see ../README.md) and indicate if
+changes were made.
+
+The annotations refer to videos from CaptainCook4D, COIN, EgoPER and HoloAssist.
+Those videos are NOT covered by this license and are not distributed here; they
+remain under the licenses of their respective datasets.

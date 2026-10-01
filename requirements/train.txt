@@ -1,0 +1,25 @@
+# Training environment: Stage 1 (ms-swift) and Stage 2 (torchrun trainer).
+#
+#   conda create -n procobject-train python=3.11 -y && conda activate procobject-train
+#   pip install -r requirements/train.txt
+#   pip install flash-attn==2.8.3 --no-build-isolation
+#
+# Stage 2 relies on the transformers 5.x video-processor API; keep these versions.
+#
+# flash-attn is built against the torch above, hence installed separately (see top).
+
+torch==2.10.0
+transformers==5.5.0
+ms-swift==4.1.0
+peft==0.18.1
+accelerate==1.13.0
+safetensors==0.7.0
+liger-kernel==0.7.0
+qwen-vl-utils==0.0.14
+torchvision==0.25.0
+
+decord==0.6.0
+pillow==11.3.0
+numpy==2.4.3
+tqdm==4.67.3
+wandb==0.26.0

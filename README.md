@@ -1,235 +1,217 @@
-# ProcObject-10K Benchmark
+<div align="center">
 
-Evaluation suite for object-centric video question answering on the **ProcObject-10K** test split (614 easy + 436 hard questions across multiple domains).
+# ProcObject-10K
 
-This package provides:
-- A unified inference entry point for open-source VLMs (served via vLLM) and closed-source APIs (GPT, Gemini, Claude).
-- Evaluation pipelines for **answering** (NLG metrics, BERTScore, LLM-as-Judge) and **grounding** (temporal evidence localization).
+### Benchmarking Object-Centric Procedural Understanding in Instructional Videos
 
----
+[Wenliang Guo](https://github.com/WenliangGuo) · [Yu Kong](https://www.egr.msu.edu/~yukong/)<br>
+Michigan State University
 
-## 1. Installation
+**NeurIPS 2026 · Evaluations & Datasets Track**
+
+[![arXiv](https://img.shields.io/badge/arXiv-2512.03479-b31b1b.svg)](https://arxiv.org/abs/2512.03479)
+[![Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-ProcObject--10K-ffd21e)](https://huggingface.co/datasets/BrightGuo/ProcObject-10K)
+[![Model](https://img.shields.io/badge/%F0%9F%A4%97%20Model-ProcObject--Qwen3--VL--4B-ffd21e)](https://huggingface.co/BrightGuo/ProcObject-Qwen3-VL-4B)
+[![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Data: CC BY-NC 4.0](https://img.shields.io/badge/data-CC%20BY--NC%204.0-lightgrey.svg)](data/LICENSE)
+
+</div>
+
+**ProcObject-10K** is a grounded VideoQA benchmark for object-centric procedural reasoning: a model
+watches an instructional video clip, answers an open-ended question about how an object's state
+evolves, and localizes the time intervals that support its answer.
+
+This repository contains everything needed to use the benchmark and reproduce our results:
+
+- 📦 **the annotations** — 10,522 QA in [`data/`](data/) (train 9,472 / test 1,050)
+- 🎬 **video preprocessing** — scripts that turn the four source datasets into the exact clips the QA refer to
+- 📊 **the evaluation harness** — inference for vLLM-served and API models, grounding + answering metrics, LLM-as-Judge
+- 🔧 **object-centric SFT** — the two-stage fine-tuning recipe for Qwen3-VL behind our best model
+
+## Contents
+
+- [The benchmark](#the-benchmark)
+- [Installation](#installation)
+- [Data and videos](#data-and-videos)
+- [Evaluate a model](#evaluate-a-model)
+- [Object-centric fine-tuning](#object-centric-fine-tuning)
+- [Results](#results)
+- [Repository layout](#repository-layout)
+- [Citation](#citation) · [License](#license)
+
+## The benchmark
+<p align="center"><img src="assets/data_statistics.png" width="55%" alt="Dataset statistics"></p>
+
+| | |
+|---|---|
+| **QA pairs** | 10,522 open-ended, each with temporal evidence (1.74 intervals on average) |
+| **Videos** | 1,799 source videos · 3,338 clips (64 h; 72 s per question on average) · ego- and exocentric |
+| **Coverage** | 137 tasks in 9 domains, from CaptainCook4D, EgoPER, HoloAssist and COIN |
+| **Split** | video-disjoint: 9,472 train / 1,050 test (210 per QA type) |
+| **Metrics** | answering: Sentence Sim. · BERTScore · LLM-as-Judge — grounding: mIoU · mIoP · mIoG |
+
+## Installation
+
+Two environments (pinned versions in [`requirements/`](requirements/)):
 
 ```bash
-conda create -n object10k python=3.10 -y
-conda activate object10k
+# evaluation: inference (vLLM / APIs), metrics, judges, Stage-2 pseudo labels, merging
+conda create -n procobject-eval python=3.10 -y && conda activate procobject-eval
+pip install -r requirements/eval.txt
 
-# Core
-pip install vllm transformers accelerate
-pip install openai anthropic google-genai
-pip install bert-score nltk pycocoevalcap
-pip install opencv-python decord pillow tqdm
+# training: Stage 1 (ms-swift) and Stage 2
+conda create -n procobject-train python=3.11 -y && conda activate procobject-train
+pip install -r requirements/train.txt && pip install flash-attn==2.8.3 --no-build-isolation
 ```
 
-Set API keys for closed-source models / GPT judge:
+Also needed: `ffmpeg` for video preprocessing (`conda install -c conda-forge ffmpeg`), `curl`, and a
+Hugging Face login with access to the gated `meta-llama/Llama-3.2-3B-Instruct` (one of the two
+judges). The fine-tuning recipe was run on 8 GPUs with 48 GB or more each; the clips take ~43 GB.
 
-```bash
-export OPENAI_API_KEY=sk-...
-export ANTHROPIC_API_KEY=sk-ant-...
-export GOOGLE_API_KEY=...
-```
+## Data and videos
 
----
-
-## 2. Data
-
-### 2.1 QA file
-
-`data/testing.json` ships with the repo. It is a dict with two keys (`easy`: 614 items, `hard`: 436 items); each item looks like:
+**Annotations** are in [`data/training.json`](data/training.json) and
+[`data/testing.json`](data/testing.json). Each record:
 
 ```json
 {
-  "id": 481,
-  "domain": "Cooking & Food",
-  "task": "Pinwheels",
-  "source": "CaptainCook4D",
-  "video_path": "videos/captaincook4d/resolution_360p/10_48_360p.mp4",
-  "clip_start": 260.687,
-  "clip_end": 412.152,
-  "qa_type": "forward",
-  "question": "...",
-  "answer": "..."
+  "id": 440,
+  "clip_id": "4afee2fd12de",
+  "source": "CaptainCook4D", "domain": "Cooking & Food", "task": "Pinwheels",
+  "video_path": "captaincook4d/resolution_360p/10_26_360p.mp4",
+  "clip_start": 171.001, "clip_end": 258,
+  "qa_type": "Object State Evolution",
+  "reasoning": "Multi-hop Reasoning",
+  "question": "How does the state of the tortilla roll change from the start of the sequence until the end?",
+  "answer": "The tortilla roll starts as a single rolled tortilla on a plate. Toothpicks are inserted ...",
+  "evidence": [[0, 36], [43, 53], [77, 87]]
 }
 ```
 
-### 2.2 Source videos — download
+`evidence` is in seconds relative to `clip_start`. Field reference, per-split counts and notes for
+users of the earlier Hugging Face release: [`data/README.md`](data/README.md).
 
-ProcObject-10K reuses clips from four public instructional-video datasets. Download each from its original source and place the videos under a single `videos/` root, mirroring the prefixes used in `video_path`:
+**Videos are not redistributed** — please obtain each source dataset from its authors (some require
+a short access request), then build the clips:
 
-| `video_path` prefix          | Source dataset  | Where to obtain                                              |
-|------------------------------|-----------------|--------------------------------------------------------------|
-| `videos/captaincook4d/...`   | CaptainCook4D   | https://captaincook4d.github.io/captain-cook/                |
-| `videos/coin/...`            | COIN            | https://coin-dataset.github.io/                              |
-| `videos/egoper/...`          | EgoPER          | https://github.com/robert80203/EgoPER_official               |
-| `videos/holoassist/...`      | HoloAssist      | https://holoassist.github.io/                                |
-
-Each source has its own license / access form — follow their instructions to get the raw `.mp4` files.
-
-### 2.3 Folder layout
-
-After downloading, organize like this (the `videos/` root can live anywhere on disk):
-
-```
-<VIDEO_ROOT>/
-└── videos/
-    ├── captaincook4d/resolution_360p/<video_id>.mp4   # 301 clips
-    ├── coin/<video_id>.mp4                            # 66  clips
-    ├── egoper/<task>/<video_id>.mp4                   # 227 clips
-    └── holoassist/<video_id>.mp4                      # 456 clips
-```
-
-The exact subfolder layout under each source must match the `video_path` strings in `data/testing.json`. After downloading, you can list the expected paths to verify your local layout:
+| Dataset | Access |
+|---|---|
+| [CaptainCook4D](https://captaincook4d.github.io/captain-cook/) | public [downloader](https://github.com/CaptainCook4D/downloader) (GoPro 360p) |
+| [COIN](https://coin-dataset.github.io/) | YouTube — `preprocess/download_coin.py` fetches the 627 videos we use; or request the authors' copy |
+| [EgoPER](https://github.com/robert80203/EgoPER_official) | request by email to the authors |
+| [HoloAssist](https://holoassist.github.io/) | public download (`video_pitch_shifted.tar`) |
 
 ```bash
-python -c "
-import json
-d = json.load(open('data/testing.json'))
-for split in d.values():
-    for it in split[:3]: print(it['video_path'])
-"
+python preprocess/prepare_videos.py \
+    --captaincook4d /data/captain_cook_4d --coin /data/COIN/videos \
+    --egoper /data/EgoPER --holoassist /data/HoloAssist/video_pitch_shifted
+# -> data/clips/<clip_id>.mp4  (3,338 clips, ~43 GB; --qa data/testing.json for the 294 test clips only)
 ```
 
-### 2.4 Point the QA file at your videos
+The script finds each video by name wherever it sits under the folder you pass, cuts every QA
+window with the same ffmpeg command we used (with our ffmpeg 6.1.1 the clips are byte-identical to
+our training clips), and checks every clip's duration. Details: [`preprocess/README.md`](preprocess/README.md).
 
-`video_path` entries in `data/testing.json` are **relative** to your `<VIDEO_ROOT>` (e.g. `videos/captaincook4d/resolution_360p/10_48_360p.mp4`). The model runners resolve `video_path` as-is, so before running inference, rewrite the field to point at your local copy:
+## Evaluate a model
 
 ```bash
-python -c "
-import json
-ROOT = '/path/to/VIDEO_ROOT'    # the directory that contains the 'videos/' folder
-d = json.load(open('data/testing.json'))
-for split in d.values():
-    for it in split:
-        if not it['video_path'].startswith('/'):
-            it['video_path'] = f\"{ROOT}/{it['video_path']}\"
-json.dump(d, open('data/testing.json','w'), indent=2)
-"
+conda activate procobject-eval
+
+# 1. inference on the 1,050 test QA: an open-source model via vLLM (one server per GPU) ...
+MODEL=Qwen/Qwen3-VL-4B-Instruct bash benchmark/scripts/run_sharded.sh 0,1,2,3
+#    ... or an API model
+python benchmark/run_inference.py --model_type gpt --model_name gpt-5.4-mini
+
+# 2. grounding, answering and the 0-5 LLM judge (Qwen3-4B + Llama-3.2-3B, served locally), then the table
+bash benchmark/scripts/evaluate.sh benchmark/pred_results/Qwen3-VL-4B-Instruct_predictions.json
 ```
 
-Run this **once**. Re-running it on already-absolute paths is a no-op (the `startswith('/')` guard skips them).
-
-### 2.5 Sanity check
+`--model_type` is `vllm` (any vLLM-served VLM), `gpt`, `claude`, `gemini` or `text_llm`; `--blind`
+gives the question-only baseline. To evaluate our fine-tuned model directly:
 
 ```bash
-python -c "
-import json, os
-d = json.load(open('data/testing.json'))
-missing = [it['video_path'] for s in d.values() for it in s if not os.path.exists(it['video_path'])]
-print(f'missing videos: {len(missing)}')
-print('\n'.join(missing[:5]))
-"
+MODEL=BrightGuo/ProcObject-Qwen3-VL-4B NAME=procobject_ft NUM_FRAMES=48 bash benchmark/scripts/run_sharded.sh 0,1,2,3
+bash benchmark/scripts/evaluate.sh benchmark/pred_results/procobject_ft_predictions.json
 ```
 
----
+Protocol, metrics and judges: [`benchmark/README.md`](benchmark/README.md).
 
-## 3. Running inference
+## Object-centric fine-tuning
 
-### 3.1 Open-source models (vLLM)
-
-Start a vLLM server, then call `run_inference.py`:
+<p align="center">
+<b>Stage 1</b> — evidence-prediction SFT &nbsp;➜&nbsp;
+<b>Stage 2</b> — the same LoRA + spatial/temporal auxiliary heads on pseudo object labels &nbsp;➜&nbsp;
+<b>merge</b> — heads removed, plain generative inference
+</p>
 
 ```bash
-# Terminal 1 — serve the model
-bash scripts/serve_vllm.sh Qwen/Qwen3-VL-8B-Instruct 8000 0,1,2,3
+# Stage 1 — LoRA SFT of Qwen3-VL-4B on answer + evidence (procobject-train, 8 GPUs)
+bash training/stage1_sft/scripts/convert_data.sh
+bash training/stage1_sft/scripts/train.sh 8
 
-# Terminal 2 — run inference
-python run_inference.py \
-    --model_type qwen3_vl \
-    --model_name Qwen/Qwen3-VL-8B-Instruct \
-    --data_file data/testing.json \
-    --output_dir pred_results \
-    --num_frames 64 \
-    --api_base http://localhost:8000/v1
+# Stage 2 — pseudo object labels: Grounding DINO on the released object phrases (procobject-eval)
+SPLIT=train GPUS=0,1,2,3,4,5,6,7 bash training/stage2_object_centric/scripts/extract_supervision.sh
+SPLIT=val   GPUS=0,1,2,3,4,5,6,7 bash training/stage2_object_centric/scripts/extract_supervision.sh
+#         — object-centric training (procobject-train, 8 GPUs)
+bash training/stage2_object_centric/scripts/train_stage2.sh
+
+# merge (procobject-eval) and evaluate like any other model, with 48 frames (the training frame budget)
+python training/stage2_object_centric/merge_stage2.py \
+    --ckpt training/stage2_object_centric/runs/stage2_object_centric/best \
+    --output_dir training/stage2_object_centric/runs/stage2_object_centric/final_merged
+MODEL=training/stage2_object_centric/runs/stage2_object_centric/final_merged \
+NAME=procobject_ft NUM_FRAMES=48 bash benchmark/scripts/run_sharded.sh 0,1,2,3,4,5,6,7
+bash benchmark/scripts/evaluate.sh benchmark/pred_results/procobject_ft_predictions.json
 ```
 
-Supported `--model_type` values: `qwen3_vl`, `internvl3_5`, `llava_ov`, `gpt`, `gemini`, `claude`, `text_llm`.
+Hyperparameters, the pseudo-label format and every config knob:
+[`training/stage1_sft/README.md`](training/stage1_sft/README.md) ·
+[`training/stage2_object_centric/README.md`](training/stage2_object_centric/README.md).
 
-### 3.2 Closed-source APIs
+## Results
 
-```bash
-python run_inference.py --model_type gpt    --model_name gpt-5.4-mini             --data_file data/testing.json --output_dir pred_results
-python run_inference.py --model_type claude --model_name claude-sonnet-4-6        --data_file data/testing.json --output_dir pred_results
-python run_inference.py --model_type gemini --model_name gemini-3.1-flash-lite-preview --data_file data/testing.json --output_dir pred_results
+<p align="center"><img src="assets/results_radar.png" width="88%" alt="Per-QA-type results"></p>
+
+## Repository layout
+
+```
+data/                       QA annotations (training.json, testing.json) + data card
+preprocess/                 source videos -> data/clips/<clip_id>.mp4 (prepare_videos.py, download_coin.py)
+benchmark/                  inference (vLLM / API models), metrics, LLM-as-Judge, result table
+training/
+  stage1_sft/               Stage 1: evidence-prediction LoRA SFT (ms-swift)
+  stage2_object_centric/    Stage 2: pseudo object supervision + spatial/temporal auxiliary heads
+requirements/               pinned environments: eval / train
+assets/                     figures for this README
 ```
 
-### 3.3 Batch all open-source models
+## Citation
 
-```bash
-bash scripts/run_all.sh                       # all 8 GPUs, defaults
-bash scripts/run_all.sh 0,1,2,3               # 4 GPUs
-bash scripts/run_all.sh 0,1,2,3 data/testing.json 64 8000 32768
+```bibtex
+@inproceedings{guo2026procobject,
+  title     = {{ProcObject-10K}: Benchmarking Object-Centric Procedural Understanding in Instructional Videos},
+  author    = {Guo, Wenliang and Kong, Yu},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Evaluations and Datasets Track},
+  year      = {2026},
+  url       = {https://arxiv.org/abs/2512.03479}
+}
 ```
 
-Predictions are saved as `pred_results/<model_name>_predictions.json`.
+Please also cite the source datasets: CaptainCook4D (Peddi et al., NeurIPS 2024), EgoPER (Lee et
+al., CVPR 2024), HoloAssist (Wang et al., ICCV 2023) and COIN (Tang et al., CVPR 2019).
 
-### 3.4 Sharded inference (optional)
+## License
 
-For long runs, split the test set across processes:
+- **Code**: MIT — [`LICENSE`](LICENSE).
+- **Annotations** (`data/`): CC BY-NC 4.0 — [`data/LICENSE`](data/LICENSE).
+- **Videos**: not included; they remain under the licenses of CaptainCook4D, COIN, EgoPER and
+  HoloAssist. Please review and follow each license.
 
-```bash
-python scripts/shard_data.py --input data/testing.json --output_prefix data/test --num_shards 4
-# … run inference on each shard with a different --data_file …
-python scripts/merge_shards.py --shards pred_results/<m>_s0.json pred_results/<m>_s1.json ... --output pred_results/<m>_predictions.json
-```
+## Acknowledgements
 
----
-
-## 4. Evaluation
-
-### 4.1 Grounding + answering metrics (no LLM)
-
-```bash
-bash scripts/run_eval_all.sh
-```
-
-Iterates over every `pred_results/*_predictions.json` and writes:
-- `eval_results/<model>_grounding.json` + `_summary.json`
-- `eval_results/<model>_answering.json` + `_summary.json`
-
-Or run a single file:
-
-```bash
-python evaluation/evaluate_grounding.py --pred_file pred_results/qwen3_vl_predictions.json --output_dir eval_results
-python evaluation/evaluate_answering.py --pred_file pred_results/qwen3_vl_predictions.json --output_dir eval_results
-```
-
-### 4.2 BERTScore
-
-```bash
-python evaluation/bertscore_eval.py --pred_file pred_results/qwen3_vl_predictions.json --output_dir eval_results
-```
-
-### 4.3 LLM-as-Judge
-
-**GPT judge (OpenAI API):**
-```bash
-bash scripts/run_gpt_judge.sh                 # all preds, gpt-4o-mini, 8 workers
-bash scripts/run_gpt_judge.sh gpt-4o-mini 16  # 16 concurrent workers
-bash scripts/run_gpt_judge.sh gpt-4o-mini 16 single pred_results/qwen3_vl_predictions.json
-```
-
-**Local judge (vLLM-served Qwen / Llama):**
-```bash
-bash scripts/llama_judge.sh 0 8001                                          # all preds
-bash scripts/llama_judge.sh 0 8001 pred_results/qwen3_vl_predictions.json   # single file
-```
-
-Judge outputs go to `eval_results/<judge_name>_as_judge/<model>_llm_judge.json` plus a `_summary.json`.
-
----
-
-## 5. End-to-end recipe
-
-```bash
-# 1. Inference
-bash scripts/serve_vllm.sh Qwen/Qwen3-VL-8B-Instruct 8000 0,1,2,3
-python run_inference.py --model_type qwen3_vl --data_file data/testing.json --output_dir pred_results
-
-# 2. Metrics
-bash scripts/run_eval_all.sh
-
-# 3. LLM judge (optional)
-bash scripts/run_gpt_judge.sh
-```
-
-Final per-model scores are in `eval_results/*_summary.json`.
+ProcObject-10K is built on [CaptainCook4D](https://captaincook4d.github.io/captain-cook/),
+[EgoPER](https://github.com/robert80203/EgoPER_official), [HoloAssist](https://holoassist.github.io/)
+and [COIN](https://coin-dataset.github.io/) — we thank their authors. Fine-tuning uses
+[ms-swift](https://github.com/modelscope/ms-swift), [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL)
+and [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO); serving uses
+[vLLM](https://github.com/vllm-project/vllm).
