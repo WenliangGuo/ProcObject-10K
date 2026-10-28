@@ -1,14 +1,13 @@
 <div align="center">
 
-# ProcObject-10K
-
-### Benchmarking Object-Centric Procedural Understanding in Instructional Videos
+# Benchmarking and Learning Object-Centric Procedural Understanding in Instructional Videos
 
 [Wenliang Guo](https://github.com/WenliangGuo) · [Yu Kong](https://www.egr.msu.edu/~yukong/)<br>
 Michigan State University
 
 **NeurIPS 2026 · Evaluations & Datasets Track**
 
+[![Project Page](https://img.shields.io/badge/Project-Page-1e66d0.svg)](https://wenliangguo.github.io/ProcObject-10K-Page/)
 [![arXiv](https://img.shields.io/badge/arXiv-2512.03479-b31b1b.svg)](https://arxiv.org/abs/2512.03479)
 [![Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-ProcObject--10K-ffd21e)](https://huggingface.co/datasets/BrightGuo/ProcObject-10K)
 [![Model](https://img.shields.io/badge/%F0%9F%A4%97%20Model-ProcObject--Qwen3--VL--4B-ffd21e)](https://huggingface.co/BrightGuo/ProcObject-Qwen3-VL-4B)
@@ -17,42 +16,27 @@ Michigan State University
 
 </div>
 
-**ProcObject-10K** is a grounded VideoQA benchmark for object-centric procedural reasoning: a model
-watches an instructional video clip, answers an open-ended question about how an object's state
-evolves, and localizes the time intervals that support its answer.
+<p align="center"><img src="assets/teaser_qa_types.png" width="100%" alt="An action-focused QA from earlier benchmarks next to one example of each of the five object-centric QA types in ProcObject-10K"></p>
 
-This repository contains everything needed to use the benchmark and reproduce our results:
+## Abstract
 
-- 📦 **the annotations** — 10,522 QA in [`data/`](data/) (train 9,472 / test 1,050)
-- 🎬 **video preprocessing** — scripts that turn the four source datasets into the exact clips the QA refer to
-- 📊 **the evaluation harness** — inference for vLLM-served and API models, grounding + answering metrics, LLM-as-Judge
-- 🔧 **object-centric SFT** — the two-stage fine-tuning recipe for Qwen3-VL behind our best model
+Procedural activities are fundamentally driven by object state transitions, yet existing instructional
+video benchmarks remain action-centric and cannot evaluate whether models reason about how objects
+evolve toward task completion. In this work, we introduce **ProcObject-10K**, the first benchmark that
+jointly evaluates object-centric reasoning and temporal evidence grounding in instructional videos,
+across both egocentric and exocentric views. It comprises 10,522 open-ended VideoQA pairs grounded in
+1,799 videos, spanning 137 tasks across 9 domains and five reasoning types covering preconditions,
+state evolution, counterfactuals, mistakes, and readiness. Benchmarking 13 leading MLLMs reveals a
+substantial answering-grounding gap: models produce plausible answers while failing to localize the
+supporting evidence (mIoU < 45%), exposing their reliance on linguistic priors rather than recognizing
+and reasoning about the object dynamics. As a step toward closing this gap, we further provide an
+object-centric supervised fine-tuning baseline with pseudo object-level supervision and
+spatial-temporal constraints. Models fine-tuned on ProcObject-10K not only improve on the benchmark
+itself, but also transfer effectively to other grounded VideoQA and embodied planning tasks.
 
-## Contents
-
-- [The benchmark](#the-benchmark)
-- [Installation](#installation)
-- [Data and videos](#data-and-videos)
-- [Evaluate a model](#evaluate-a-model)
-- [Object-centric fine-tuning](#object-centric-fine-tuning)
-- [Results](#results)
-- [Repository layout](#repository-layout)
-- [Citation](#citation) · [License](#license)
-
-## The benchmark
-<p align="center"><img src="assets/data_statistics.png" width="55%" alt="Dataset statistics"></p>
-
-| | |
-|---|---|
-| **QA pairs** | 10,522 open-ended, each with temporal evidence (1.74 intervals on average) |
-| **Videos** | 1,799 source videos · 3,338 clips (64 h; 72 s per question on average) · ego- and exocentric |
-| **Coverage** | 137 tasks in 9 domains, from CaptainCook4D, EgoPER, HoloAssist and COIN |
-| **Split** | video-disjoint: 9,472 train / 1,050 test (210 per QA type) |
-| **Metrics** | answering: Sentence Sim. · BERTScore · LLM-as-Judge — grounding: mIoU · mIoP · mIoG |
+<p align="center"><img src="assets/data_overview.png" width="100%" alt="ProcObject-10K data generation pipeline and dataset statistics"></p>
 
 ## Installation
-
-Two environments (pinned versions in [`requirements/`](requirements/)):
 
 ```bash
 # evaluation: inference (vLLM / APIs), metrics, judges, Stage-2 pseudo labels, merging
@@ -64,14 +48,12 @@ conda create -n procobject-train python=3.11 -y && conda activate procobject-tra
 pip install -r requirements/train.txt && pip install flash-attn==2.8.3 --no-build-isolation
 ```
 
-Also needed: `ffmpeg` for video preprocessing (`conda install -c conda-forge ffmpeg`), `curl`, and a
-Hugging Face login with access to the gated `meta-llama/Llama-3.2-3B-Instruct` (one of the two
-judges). The fine-tuning recipe was run on 8 GPUs with 48 GB or more each; the clips take ~43 GB.
+Also needed: `ffmpeg`, `curl`, and Hugging Face access to `meta-llama/Llama-3.2-3B-Instruct` (a judge).
 
-## Data and videos
+## Data
 
-**Annotations** are in [`data/training.json`](data/training.json) and
-[`data/testing.json`](data/testing.json). Each record:
+[`data/training.json`](data/training.json) (9,472) and [`data/testing.json`](data/testing.json) (1,050),
+video-disjoint; `evidence` is in seconds relative to `clip_start`. Fields: [`data/README.md`](data/README.md).
 
 ```json
 {
@@ -88,18 +70,14 @@ judges). The fine-tuning recipe was run on 8 GPUs with 48 GB or more each; the c
 }
 ```
 
-`evidence` is in seconds relative to `clip_start`. Field reference, per-split counts and notes for
-users of the earlier Hugging Face release: [`data/README.md`](data/README.md).
-
-**Videos are not redistributed** — please obtain each source dataset from its authors (some require
-a short access request), then build the clips:
+Videos are not redistributed. Get them from the source datasets, then cut the clips:
 
 | Dataset | Access |
 |---|---|
-| [CaptainCook4D](https://captaincook4d.github.io/captain-cook/) | public [downloader](https://github.com/CaptainCook4D/downloader) (GoPro 360p) |
-| [COIN](https://coin-dataset.github.io/) | YouTube — `preprocess/download_coin.py` fetches the 627 videos we use; or request the authors' copy |
-| [EgoPER](https://github.com/robert80203/EgoPER_official) | request by email to the authors |
-| [HoloAssist](https://holoassist.github.io/) | public download (`video_pitch_shifted.tar`) |
+| [CaptainCook4D](https://captaincook4d.github.io/captain-cook/) | [downloader](https://github.com/CaptainCook4D/downloader) (GoPro 360p) |
+| [COIN](https://coin-dataset.github.io/) | `preprocess/download_coin.py`, or the authors' copy |
+| [EgoPER](https://github.com/robert80203/EgoPER_official) | request from the authors |
+| [HoloAssist](https://holoassist.github.io/) | `video_pitch_shifted.tar` |
 
 ```bash
 python preprocess/prepare_videos.py \
@@ -108,11 +86,7 @@ python preprocess/prepare_videos.py \
 # -> data/clips/<clip_id>.mp4  (3,338 clips, ~43 GB; --qa data/testing.json for the 294 test clips only)
 ```
 
-The script finds each video by name wherever it sits under the folder you pass, cuts every QA
-window with the same ffmpeg command we used (with our ffmpeg 6.1.1 the clips are byte-identical to
-our training clips), and checks every clip's duration. Details: [`preprocess/README.md`](preprocess/README.md).
-
-## Evaluate a model
+## Evaluation
 
 ```bash
 conda activate procobject-eval
@@ -124,25 +98,18 @@ python benchmark/run_inference.py --model_type gpt --model_name gpt-5.4-mini
 
 # 2. grounding, answering and the 0-5 LLM judge (Qwen3-4B + Llama-3.2-3B, served locally), then the table
 bash benchmark/scripts/evaluate.sh benchmark/pred_results/Qwen3-VL-4B-Instruct_predictions.json
-```
 
-`--model_type` is `vllm` (any vLLM-served VLM), `gpt`, `claude`, `gemini` or `text_llm`; `--blind`
-gives the question-only baseline. To evaluate our fine-tuned model directly:
-
-```bash
+# our fine-tuned model
 MODEL=BrightGuo/ProcObject-Qwen3-VL-4B NAME=procobject_ft NUM_FRAMES=48 bash benchmark/scripts/run_sharded.sh 0,1,2,3
 bash benchmark/scripts/evaluate.sh benchmark/pred_results/procobject_ft_predictions.json
 ```
 
-Protocol, metrics and judges: [`benchmark/README.md`](benchmark/README.md).
+`--model_type`: `vllm`, `gpt`, `claude`, `gemini`, `text_llm`; `--blind` for question-only.
+Details: [`benchmark/README.md`](benchmark/README.md).
 
 ## Object-centric fine-tuning
 
-<p align="center">
-<b>Stage 1</b> — evidence-prediction SFT &nbsp;➜&nbsp;
-<b>Stage 2</b> — the same LoRA + spatial/temporal auxiliary heads on pseudo object labels &nbsp;➜&nbsp;
-<b>merge</b> — heads removed, plain generative inference
-</p>
+<p align="center"><img src="assets/object_sft.png" width="90%" alt="Object-centric SFT: pseudo object labels from Qwen3.5 and Grounding DINO supervise training-only temporal and spatial heads"></p>
 
 ```bash
 # Stage 1 — LoRA SFT of Qwen3-VL-4B on answer + evidence (procobject-train, 8 GPUs)
@@ -164,32 +131,14 @@ NAME=procobject_ft NUM_FRAMES=48 bash benchmark/scripts/run_sharded.sh 0,1,2,3,4
 bash benchmark/scripts/evaluate.sh benchmark/pred_results/procobject_ft_predictions.json
 ```
 
-Hyperparameters, the pseudo-label format and every config knob:
-[`training/stage1_sft/README.md`](training/stage1_sft/README.md) ·
+Details: [`training/stage1_sft/README.md`](training/stage1_sft/README.md) ·
 [`training/stage2_object_centric/README.md`](training/stage2_object_centric/README.md).
-
-## Results
-
-<p align="center"><img src="assets/results_radar.png" width="88%" alt="Per-QA-type results"></p>
-
-## Repository layout
-
-```
-data/                       QA annotations (training.json, testing.json) + data card
-preprocess/                 source videos -> data/clips/<clip_id>.mp4 (prepare_videos.py, download_coin.py)
-benchmark/                  inference (vLLM / API models), metrics, LLM-as-Judge, result table
-training/
-  stage1_sft/               Stage 1: evidence-prediction LoRA SFT (ms-swift)
-  stage2_object_centric/    Stage 2: pseudo object supervision + spatial/temporal auxiliary heads
-requirements/               pinned environments: eval / train
-assets/                     figures for this README
-```
 
 ## Citation
 
 ```bibtex
 @inproceedings{guo2026procobject,
-  title     = {{ProcObject-10K}: Benchmarking Object-Centric Procedural Understanding in Instructional Videos},
+  title     = {Benchmarking and Learning Object-Centric Procedural Understanding in Instructional Videos},
   author    = {Guo, Wenliang and Kong, Yu},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Evaluations and Datasets Track},
   year      = {2026},
@@ -197,21 +146,9 @@ assets/                     figures for this README
 }
 ```
 
-Please also cite the source datasets: CaptainCook4D (Peddi et al., NeurIPS 2024), EgoPER (Lee et
-al., CVPR 2024), HoloAssist (Wang et al., ICCV 2023) and COIN (Tang et al., CVPR 2019).
+Please also cite CaptainCook4D, EgoPER, HoloAssist and COIN.
 
 ## License
 
-- **Code**: MIT — [`LICENSE`](LICENSE).
-- **Annotations** (`data/`): CC BY-NC 4.0 — [`data/LICENSE`](data/LICENSE).
-- **Videos**: not included; they remain under the licenses of CaptainCook4D, COIN, EgoPER and
-  HoloAssist. Please review and follow each license.
-
-## Acknowledgements
-
-ProcObject-10K is built on [CaptainCook4D](https://captaincook4d.github.io/captain-cook/),
-[EgoPER](https://github.com/robert80203/EgoPER_official), [HoloAssist](https://holoassist.github.io/)
-and [COIN](https://coin-dataset.github.io/) — we thank their authors. Fine-tuning uses
-[ms-swift](https://github.com/modelscope/ms-swift), [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL)
-and [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO); serving uses
-[vLLM](https://github.com/vllm-project/vllm).
+Code: MIT ([`LICENSE`](LICENSE)). Annotations: CC BY-NC 4.0 ([`data/LICENSE`](data/LICENSE)).
+Videos are not included and remain under their source datasets' licenses.

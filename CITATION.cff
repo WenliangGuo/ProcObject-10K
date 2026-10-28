@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use ProcObject-10K, please cite the paper below."
-title: "ProcObject-10K: Benchmarking Object-Centric Procedural Understanding in Instructional Videos"
+title: "Benchmarking and Learning Object-Centric Procedural Understanding in Instructional Videos"
 authors:
   - family-names: Guo
     given-names: Wenliang
@@ -11,7 +11,7 @@ url: "https://arxiv.org/abs/2512.03479"
 license: MIT
 preferred-citation:
   type: conference-paper
-  title: "ProcObject-10K: Benchmarking Object-Centric Procedural Understanding in Instructional Videos"
+  title: "Benchmarking and Learning Object-Centric Procedural Understanding in Instructional Videos"
   authors:
     - family-names: Guo
       given-names: Wenliang
