@@ -11,6 +11,7 @@ Michigan State University
 [![arXiv](https://img.shields.io/badge/arXiv-2512.03479-b31b1b.svg)](https://arxiv.org/abs/2512.03479)
 [![Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-ProcObject--10K-ffd21e)](https://huggingface.co/datasets/BrightGuo/ProcObject-10K)
 [![Model](https://img.shields.io/badge/%F0%9F%A4%97%20Model-ProcObject--Qwen3--VL--4B-ffd21e)](https://huggingface.co/BrightGuo/ProcObject-Qwen3-VL-4B)
+[![Demo](https://img.shields.io/badge/%F0%9F%A4%97%20Demo-Video%20QA-ffd21e)](https://huggingface.co/spaces/hugging-apps/procobject-video-qa)
 [![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
 [![Data: CC BY-NC 4.0](https://img.shields.io/badge/data-CC%20BY--NC%204.0-lightgrey.svg)](data/LICENSE)
 
